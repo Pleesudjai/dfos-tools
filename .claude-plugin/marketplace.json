@@ -1,0 +1,11 @@
+{
+  "name": "dfos-tools",
+  "owner": { "name": "Mobasher group, Arizona State University" },
+  "plugins": [
+    {
+      "name": "dfos-tools",
+      "source": "./",
+      "description": "DFOS (Luna ODiSI) strain processing and a one command 3D viewer, the dfos-digital-twin skill and the dfos-cleaning-analyst agent."
+    }
+  ]
+}

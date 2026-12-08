@@ -1,0 +1,6 @@
+{
+  "name": "dfos-tools",
+  "version": "1.0.0",
+  "description": "Process Luna ODiSI fiber optic (DFOS) strain on an instrumented slab, raw to clean, placed, curvature and moment, and view every fiber walking through the slab in 3D from one command.",
+  "author": { "name": "Mobasher group, Arizona State University" }
+}

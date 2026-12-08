@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<style>
+  :root { --ink:#1d2433; --muted:#5b6474; --line:#d9dde4; --bg:#f6f7f9; --accent:#1f5fbf; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; font:13px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color:var(--ink); background:var(--bg); }
+  header { height:44px; display:flex; align-items:center; gap:14px; padding:0 14px; background:#fff; border-bottom:1px solid var(--line); }
+  header h1 { font-size:15px; margin:0; font-weight:600; }
+  header .meta { color:var(--muted); font-size:12px; margin-left:auto; }
+  main { position:absolute; top:44px; bottom:0; left:0; right:0; display:grid; grid-template-columns:270px 1fr; }
+  aside { overflow:auto; background:#fff; border-right:1px solid var(--line); padding:10px 12px; }
+  aside h2 { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:14px 0 6px; }
+  aside h2:first-child { margin-top:2px; }
+  label.row { display:flex; align-items:center; gap:6px; margin:4px 0; }
+  select, input[type=number] { font:inherit; padding:3px 4px; border:1px solid var(--line); border-radius:4px; background:#fff; }
+  select { width:100%; }
+  input[type=range] { width:100%; }
+  .seg { display:flex; border:1px solid var(--line); border-radius:5px; overflow:hidden; }
+  .seg button { flex:1; border:0; background:#fff; padding:5px 0; font:inherit; cursor:pointer; border-right:1px solid var(--line); }
+  .seg button:last-child { border-right:0; }
+  .seg button.on { background:var(--accent); color:#fff; }
+  .btns { display:flex; gap:6px; flex-wrap:wrap; }
+  .btns button { font:inherit; padding:4px 8px; border:1px solid var(--line); background:#fff; border-radius:4px; cursor:pointer; }
+  .note { color:var(--muted); font-size:11.5px; margin:6px 0; }
+  .warn { color:#9a3412; }
+  #stage { position:relative; overflow:hidden; }
+  #c3d { position:absolute; inset:0; }
+  #labels { position:absolute; inset:0; pointer-events:none; }
+  .lbl { font-size:11px; padding:1px 4px; background:rgba(255,255,255,.85); border:1px solid var(--line); border-radius:3px; color:var(--ink); white-space:nowrap; }
+  .lbl.node { font-size:10.5px; font-weight:600; color:#1f6f8b; background:rgba(255,255,255,.75); border:0; padding:0 2px; }
+  .lbl.axis { background:none; border:0; font-weight:600; }
+  #readout { position:absolute; left:10px; bottom:10px; background:rgba(255,255,255,.95); border:1px solid var(--line); border-radius:5px; padding:5px 8px; font-size:12px; min-width:260px; z-index:2; }
+  #axcard { position:absolute; right:10px; bottom:10px; background:rgba(255,255,255,.95); border:1px solid var(--line); border-radius:5px; padding:6px 10px; z-index:2; font-size:12px; line-height:1.5; }
+  #axcard .m { color:var(--muted); }
+  #legend { position:absolute; right:10px; top:10px; background:rgba(255,255,255,.95); border:1px solid var(--line); border-radius:5px; padding:6px 8px; z-index:2; font-size:11.5px; }
+  #legend canvas { display:block; width:180px; height:12px; margin:4px 0 2px; }
+  #legend .ends { display:flex; justify-content:space-between; }
+  #chart { position:absolute; left:10px; right:10px; bottom:48px; height:230px; background:#fff; border:1px solid var(--line); border-radius:6px; z-index:3; display:none; }
+  #chart canvas { width:100%; height:100%; display:block; }
+  #chart .x { position:absolute; right:6px; top:4px; border:0; background:none; font-size:16px; cursor:pointer; color:var(--muted); }
+  #skipped { max-height:120px; overflow:auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>{{TITLE}}</h1>
+  <span class="meta" id="meta"></span>
+</header>
+<main>
+  <aside>
+    <h2>Record</h2>
+    <select id="test"></select>
+    <label class="row" style="margin-top:8px">Step <input type="range" id="step" min="0" max="0" value="0"></label>
+    <div class="note" id="stepinfo"></div>
+
+    <h2>Values</h2>
+    <div class="seg" id="values"><button data-v="raw">Raw</button><button data-v="clean" class="on">Clean</button></div>
+    <div class="note" id="cleaninfo"></div>
+
+    <h2>Positions</h2>
+    <select id="version"></select>
+
+    <h2>Fiber direction</h2>
+    <div class="seg" id="dir"><button data-v="all" class="on">All</button><button data-v="x">x</button><button data-v="y">y</button><button data-v="diagonal">Diag.</button></div>
+
+    <h2>Face</h2>
+    <div class="seg" id="face"><button data-v="both" class="on">Both</button><button data-v="top">Top</button><button data-v="bottom">Bottom</button></div>
+
+    <h2>Drawing</h2>
+    <label class="row">Strain height <input type="range" id="hscale" min="0" max="100" value="40"></label>
+    <label class="row">Color limit &#177; <input type="number" id="clim" style="width:80px" step="5"> &#956;&#949; <button id="cauto" class="btns" style="padding:2px 6px">auto</button></label>
+    <label class="row">Depth exaggeration <input type="range" id="zx" min="1" max="30" value="10"></label>
+    <label class="row"><input type="checkbox" id="flipb"> Bottom fiber drawn positive down</label>
+    <label class="row"><input type="checkbox" id="showslab" checked> Slab</label>
+    <label class="row"><input type="checkbox" id="showpath" checked> Fiber path</label>
+    <label class="row"><input type="checkbox" id="showlbl" checked> Cable labels</label>
+    <label class="row"><input type="checkbox" id="shownode" checked> Nodes and direction arrows</label>
+    <label class="row"><input type="checkbox" id="shownlbl" checked> Node labels</label>
+    <label class="row"><input type="checkbox" id="showgrid" checked> Grid lines</label>
+    <label class="row" style="margin-top:6px">Left drag <span class="seg" id="drag" style="flex:1"><button data-v="rotate" class="on">rotate</button><button data-v="move">move</button></span></label>
+    <div class="btns" style="margin-top:6px"><button id="v3d">3D view</button><button id="vplan">Plan</button><button id="vx">Side x</button><button id="vy">Side y</button></div>
+
+    <h2>About the data</h2>
+    <div class="note">Strain is drawn along the traveling path of each fiber, gage by gage, never interpolated over the slab. A value is the change since the tare of its file. Without a temperature record it is not shrinkage or expansion.</div>
+    <div class="note" id="slabinfo"></div>
+    <div class="note warn" id="skipped"></div>
+  </aside>
+  <section id="stage">
+    <div id="c3d"></div>
+    <div id="labels"></div>
+    <div id="legend"><div>Strain, &#956;&#949;</div><canvas id="cbar" width="180" height="12"></canvas><div class="ends"><span id="lmin"></span><span>0</span><span id="lmax"></span></div></div>
+    <div id="axcard"></div>
+    <div id="readout">Hover a strain line. Click a fiber for its profile.</div>
+    <div id="chart"><button class="x" id="chartx" title="close">&#215;</button><canvas id="chartc"></canvas></div>
+  </section>
+</main>
+<script>window.MANIFEST = {{MANIFEST}};</script>
+<script src="vendor/three.min.js"></script>
+<script src="vendor/OrbitControls.js"></script>
+<script src="vendor/CSS2DRenderer.js"></script>
+<script src="strain_core.js"></script>
+<script src="viewer3d.js"></script>
+</body>
+</html>

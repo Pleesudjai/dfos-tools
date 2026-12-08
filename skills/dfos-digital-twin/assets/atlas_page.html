@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+  :root { --ink:#17181a; --ink2:#4a4d52; --muted:#797d84; --line:#d9dce1; --bg:#f6f7f9; --panel:#fff; --accent:#1f5fd0;
+          --bottom:#e8eef8; --top:#f8efe4; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  header { position:sticky; top:0; z-index:5; background:var(--panel); border-bottom:1px solid var(--line); padding:10px 18px;
+           display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; }
+  header h1 { font-size:17px; margin:0; }
+  header nav { display:flex; flex-wrap:wrap; gap:4px; }
+  header nav a { font-size:12px; padding:2px 8px; border:1px solid var(--line); border-radius:999px; color:var(--ink2); text-decoration:none; }
+  header nav a:hover { border-color:var(--accent); color:var(--accent); }
+  main { max-width:1500px; margin:0 auto; padding:14px 18px 60px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin:0 0 16px; }
+  h2 { font-size:16px; margin:0 0 6px; }
+  h3 { font-size:13.5px; margin:14px 0 4px; }
+  p, li { color:var(--ink2); max-width:1100px; }
+  .warn { background:#fff8e1; border:1px solid #efd58a; border-radius:6px; padding:8px 12px; color:#5c4a00; }
+  .tablewrap { overflow-x:auto; }
+  table { border-collapse:collapse; font-size:12.5px; }
+  th, td { border-bottom:1px solid var(--line); padding:4px 8px; text-align:left; vertical-align:top; white-space:nowrap; }
+  th { color:var(--muted); font-weight:600; background:var(--bg); position:sticky; top:0; }
+  td.none { color:#b3261e; }
+  td.have { color:#1b6b34; font-weight:600; }
+  .meta { font-size:12.5px; color:var(--ink2); }
+  .row { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin:6px 0; font-size:12.5px; }
+  .row label { display:flex; gap:5px; align-items:center; }
+  .chart { position:relative; margin:4px 0 10px; }
+  .chart canvas { display:block; width:100%; border:1px solid var(--line); border-radius:4px; background:#fff; cursor:crosshair; }
+  .tip { position:absolute; pointer-events:none; background:rgba(23,24,26,.92); color:#fff; font-size:11.5px; padding:4px 7px;
+         border-radius:4px; white-space:pre; display:none; z-index:3; }
+  .legend { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:11.5px; color:var(--ink2); margin:2px 0 0; }
+  .legend span i { display:inline-block; width:18px; height:3px; vertical-align:middle; margin-right:4px; }
+  .hint { font-size:11.5px; color:var(--muted); }
+  .pill { display:inline-block; font-size:11px; padding:0 6px; border-radius:999px; border:1px solid var(--line); color:var(--ink2); }
+  .pill.guess { border-color:#e0b24c; color:#8a5a00; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="h1"></h1>
+  <nav id="nav"></nav>
+</header>
+<main>
+  <section id="about">
+    <h2>What this page shows</h2>
+    <p class="warn" id="warning"></p>
+    <p id="basis"></p>
+    <p id="howtoread"></p>
+  </section>
+  <section id="coverage">
+    <h2>Coverage, what we have and what is missing</h2>
+    <p>One row per cable that recorded data anywhere or carries a record here. A red cell has no record in that window.</p>
+    <div class="tablewrap"><table id="covtable"></table></div>
+    <h3>Cables with no data file at all</h3>
+    <p id="sheetonly"></p>
+    <h3>Missing for every cable</h3>
+    <ul id="missing"></ul>
+  </section>
+  <section id="inventory">
+    <h2>Every record</h2>
+    <div class="tablewrap"><table id="invtable"></table></div>
+  </section>
+  <div id="cables"></div>
+</main>
+<script>
+const D = __DATA__;
+const NL = String.fromCharCode(10);
+const $ = s => document.querySelector(s);
+function el(tag, cls, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function f32(b) { const bin = atob(b), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Float32Array(u.buffer); }
+function lazy(o, key) { if (!o['_' + key]) o['_' + key] = f32(o[key]); return o['_' + key]; }
+
+// ------------------------------------------------------------------ colors
+const DIV = [[-1, [33, 102, 172]], [-0.5, [103, 169, 207]], [0, [236, 236, 236]], [0.5, [239, 138, 98]], [1, [178, 24, 43]]];
+function divColor(v, clamp) {
+  if (!Number.isFinite(v)) return [255, 255, 255];
+  const u = Math.max(-1, Math.min(1, v / clamp));
+  for (let i = 1; i < DIV.length; i++) if (u <= DIV[i][0]) {
+    const [u0, c0] = DIV[i - 1], [u1, c1] = DIV[i], w = (u - u0) / (u1 - u0);
+    return [0, 1, 2].map(j => Math.round(c0[j] + (c1[j] - c0[j]) * w));
+  }
+  return DIV[DIV.length - 1][1];
+}
+const SEQ = ['#440154', '#3b528b', '#21918c', '#5ec962', '#c8a400', '#e36414', '#9a031e', '#6d597a', '#355070', '#b56576', '#2a9d8f', '#e76f51'];
+const seq = (i, n) => n <= SEQ.length ? SEQ[i] : SEQ[Math.floor(i / n * SEQ.length)];
+
+// ------------------------------------------------------------------ a line chart on canvas
+// opt, title, xLabel, yLabel, height, xDomain [lo, hi], series [{x (array or {x0, dx}), y, color, width, dash, name}],
+// bands [{x, lo, hi, color}], spans [{x0, x1, color, label}], points [{x, y, color, name, r}]
+function lineChart(host, opt) {
+  const wrap = el('div', 'chart'), cv = el('canvas'), tip = el('div', 'tip');
+  wrap.appendChild(cv); wrap.appendChild(tip); host.appendChild(wrap);
+  const H = opt.height || 280, full = opt.xDomain.slice();
+  let dom = full.slice(), drag = null;
+  const xAt = (s, i) => (s.x.x0 != null ? s.x.x0 + i * s.x.dx : s.x[i]);
+  const len = s => (s.x.x0 != null ? s.y.length : s.x.length);
+  function yRange() {
+    const vals = [];
+    const take = (s, arr) => { for (let i = 0; i < len(s); i++) { const x = xAt(s, i); if (x >= dom[0] && x <= dom[1] && Number.isFinite(arr[i])) vals.push(arr[i]); } };
+    const fit = (opt.series || []).filter(s => s.fit);
+    (fit.length ? fit : (opt.series || [])).forEach(s => take(s, s.y));
+    (opt.points || []).forEach(p => { if (p.x >= dom[0] && p.x <= dom[1] && Number.isFinite(p.y)) vals.push(p.y); });
+    if (!vals.length) return [-1, 1];
+    vals.sort((a, b) => a - b);
+    let lo = vals[Math.floor(0.005 * (vals.length - 1))], hi = vals[Math.ceil(0.995 * (vals.length - 1))];
+    if (opt.zero !== false) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+    const pad = (hi - lo || 1) * 0.08;
+    return [lo - pad, hi + pad];
+  }
+  function ticks(lo, hi, n) {
+    const span = hi - lo, raw = span / n, mag = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / mag;
+    const step = (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * mag, out = [];
+    for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(10));
+    return out;
+  }
+  const L = 76, R = 12, T = 26, B = 40;
+  let yr = [-1, 1], W = 800;
+  function draw() {
+    const dpr = window.devicePixelRatio || 1;
+    W = wrap.clientWidth || 800;
+    cv.width = W * dpr; cv.height = H * dpr; cv.style.height = H + 'px';
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    yr = yRange();
+    const px = x => L + (x - dom[0]) / (dom[1] - dom[0]) * (W - L - R);
+    const py = y => T + (1 - (y - yr[0]) / (yr[1] - yr[0])) * (H - T - B);
+    g.font = '11px system-ui, sans-serif';
+    (opt.spans || []).forEach(sp => {
+      const a = Math.max(px(sp.x0), L), b = Math.min(px(sp.x1), W - R);
+      if (b <= a) return;
+      g.fillStyle = sp.color; g.fillRect(a, T, b - a, H - T - B);
+      if (sp.label && b - a > 60) { g.fillStyle = '#797d84'; g.fillText(sp.label, a + 3, T + 11); }
+    });
+    g.strokeStyle = '#e6e8eb'; g.fillStyle = '#797d84'; g.lineWidth = 1;
+    g.textAlign = 'right';
+    ticks(yr[0], yr[1], 6).forEach(v => { const y = py(v); g.beginPath(); g.moveTo(L, y); g.lineTo(W - R, y); g.stroke(); g.fillText(String(v), L - 5, y + 4); });
+    g.textAlign = 'left';
+    ticks(dom[0], dom[1], 10).forEach(v => { const x = px(v); g.beginPath(); g.moveTo(x, T); g.lineTo(x, H - B); g.stroke(); g.fillText(String(v), x - 10, H - B + 14); });
+    if (yr[0] < 0 && yr[1] > 0) { g.strokeStyle = '#9aa0a8'; g.beginPath(); g.moveTo(L, py(0)); g.lineTo(W - R, py(0)); g.stroke(); }
+    g.save(); g.beginPath(); g.rect(L, T, W - L - R, H - T - B); g.clip();
+    (opt.bands || []).forEach(bd => {
+      g.fillStyle = bd.color; g.beginPath();
+      const n = bd.lo.length, idx = [];
+      for (let i = 0; i < n; i++) { const x = bd.x.x0 + i * bd.x.dx; if (x >= dom[0] - bd.x.dx && x <= dom[1] + bd.x.dx && Number.isFinite(bd.lo[i]) && Number.isFinite(bd.hi[i])) idx.push(i); }
+      let run = [];
+      const flush = () => {
+        if (run.length > 1) {
+          g.beginPath();
+          run.forEach((i, k) => { const x = px(bd.x.x0 + i * bd.x.dx), y = py(Math.min(bd.hi[i], yr[1] + (yr[1] - yr[0]))); k ? g.lineTo(x, y) : g.moveTo(x, y); });
+          for (let k = run.length - 1; k >= 0; k--) { const i = run[k]; g.lineTo(px(bd.x.x0 + i * bd.x.dx), py(Math.max(bd.lo[i], yr[0] - (yr[1] - yr[0])))); }
+          g.closePath(); g.fill();
+        }
+        run = [];
+      };
+      idx.forEach((i, k) => { if (k && i !== idx[k - 1] + 1) flush(); run.push(i); });
+      flush();
+    });
+    (opt.series || []).forEach(s => {
+      g.strokeStyle = s.color; g.lineWidth = s.width || 1.5; g.setLineDash(s.dash || []);
+      g.beginPath(); let pen = false;
+      for (let i = 0; i < len(s); i++) {
+        const x = xAt(s, i), y = s.y[i];
+        if (!Number.isFinite(y) || x < dom[0] - 1e9) { pen = false; continue; }
+        if (s.gap && i && Math.abs(x - xAt(s, i - 1)) > s.gap) pen = false;
+        pen ? g.lineTo(px(x), py(y)) : g.moveTo(px(x), py(y)); pen = true;
+      }
+      g.stroke(); g.setLineDash([]);
+    });
+    (opt.points || []).forEach(p => { if (!Number.isFinite(p.y)) return; g.fillStyle = p.color; g.beginPath(); g.arc(px(p.x), py(p.y), p.r || 3.5, 0, 7); g.fill(); });
+    g.restore();
+    g.strokeStyle = '#9aa0a8'; g.strokeRect(L, T, W - L - R, H - T - B);
+    g.fillStyle = '#17181a'; g.font = '600 12.5px system-ui, sans-serif'; g.fillText(opt.title || '', L, 16);
+    g.font = '11.5px system-ui, sans-serif'; g.fillStyle = '#4a4d52';
+    g.fillText(opt.xLabel || '', W / 2 - 60, H - 8);
+    g.save(); g.translate(14, T + (H - T - B) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.yLabel || '', 0, 0); g.restore();
+    if (drag && drag.x1 != null) { g.fillStyle = 'rgba(31,95,208,.12)'; g.fillRect(Math.min(drag.x0, drag.x1), T, Math.abs(drag.x1 - drag.x0), H - T - B); }
+  }
+  const toX = cx => dom[0] + (cx - L) / (W - L - R) * (dom[1] - dom[0]);
+  cv.addEventListener('mousedown', ev => { const r = cv.getBoundingClientRect(); drag = { x0: ev.clientX - r.left, x1: null }; });
+  cv.addEventListener('mousemove', ev => {
+    const r = cv.getBoundingClientRect(), cx = ev.clientX - r.left, cy = ev.clientY - r.top;
+    if (drag) { drag.x1 = cx; draw(); return; }
+    if (cx < L || cx > W - R) { tip.style.display = 'none'; return; }
+    const x = toX(cx), lines = [(opt.xName || 'x') + ' ' + x.toFixed(3)];
+    (opt.series || []).filter(s => s.name).slice(0, 14).forEach(s => {
+      let best = -1, bd = Infinity;
+      for (let i = 0; i < len(s); i++) { const d = Math.abs(xAt(s, i) - x); if (d < bd) { bd = d; best = i; } }
+      if (best >= 0 && Number.isFinite(s.y[best])) lines.push(s.name + '  ' + s.y[best].toFixed(1));
+    });
+    tip.textContent = lines.join(NL); tip.style.display = 'block';
+    tip.style.left = Math.min(cx + 14, W - 220) + 'px'; tip.style.top = (cy + 10) + 'px';
+  });
+  cv.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+  window.addEventListener('mouseup', () => {
+    if (!drag) return;
+    if (drag.x1 != null && Math.abs(drag.x1 - drag.x0) > 6) { const a = toX(Math.min(drag.x0, drag.x1)), b = toX(Math.max(drag.x0, drag.x1)); dom = [a, b]; }
+    drag = null; draw();
+  });
+  cv.addEventListener('dblclick', () => { dom = full.slice(); draw(); });
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => draw()).observe(wrap);
+  draw();
+  return { redraw: draw, setDomain(d) { dom = d.slice(); draw(); } };
+}
+
+// ------------------------------------------------------------------ a map of sensor length against time
+function heatMap(host, opt) {
+  const wrap = el('div', 'chart'), cv = el('canvas'), tip = el('div', 'tip');
+  wrap.appendChild(cv); wrap.appendChild(tip); host.appendChild(wrap);
+  const rows = opt.rows, n = opt.n, L = 128, R = 12, T = 26, B = 40, rowH = Math.max(3, Math.min(8, Math.floor(520 / rows.length)));
+  const H = T + B + rows.length * rowH;
+  let W = 800;
+  const img = document.createElement('canvas'); img.width = n; img.height = rows.length;
+  function paint() {
+    const g = img.getContext('2d'), data = g.createImageData(n, rows.length);
+    rows.forEach((r, j) => { const v = r.values(); for (let i = 0; i < n; i++) { const c = divColor(v[i], opt.clamp()); const o = 4 * (j * n + i); data.data[o] = c[0]; data.data[o + 1] = c[1]; data.data[o + 2] = c[2]; data.data[o + 3] = 255; } });
+    g.putImageData(data, 0, 0);
+  }
+  function draw() {
+    const dpr = window.devicePixelRatio || 1;
+    W = wrap.clientWidth || 800;
+    cv.width = W * dpr; cv.height = H * dpr; cv.style.height = H + 'px';
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    g.imageSmoothingEnabled = false;
+    g.drawImage(img, L, T, W - L - R, rows.length * rowH);
+    g.strokeStyle = '#9aa0a8'; g.strokeRect(L, T, W - L - R, rows.length * rowH);
+    g.fillStyle = '#797d84'; g.font = '10.5px system-ui, sans-serif';
+    let last = '', lastY = -99;
+    rows.forEach((r, j) => { const d = r.label.slice(0, 10), y = T + j * rowH + rowH; if (d !== last && y - lastY >= 12) { g.fillText(r.label.slice(0, 16), 4, y); last = d; lastY = y; } });
+    const x1 = opt.x0 + (n - 1) * opt.dx;
+    for (let s = 0; s <= x1; s += 5) { const x = L + (s - opt.x0) / (x1 - opt.x0) * (W - L - R); g.fillText(String(s), x - 5, H - B + 14); }
+    g.fillStyle = '#17181a'; g.font = '600 12.5px system-ui, sans-serif'; g.fillText(opt.title(), L, 16);
+    g.font = '11.5px system-ui, sans-serif'; g.fillStyle = '#4a4d52'; g.fillText('sensor length, m', W / 2 - 40, H - 8);
+    if (opt.pick != null) { g.strokeStyle = '#1f5fd0'; g.lineWidth = 2; g.strokeRect(L - 1, T + opt.pick * rowH - 1, W - L - R + 2, rowH + 2); }
+  }
+  function at(ev) {
+    const r = cv.getBoundingClientRect(), cx = ev.clientX - r.left, cy = ev.clientY - r.top;
+    const j = Math.floor((cy - T) / rowH), i = Math.round((cx - L) / (W - L - R) * (n - 1));
+    return j >= 0 && j < rows.length && i >= 0 && i < n ? { i, j, cx, cy } : null;
+  }
+  cv.addEventListener('mousemove', ev => {
+    const a = at(ev); if (!a) { tip.style.display = 'none'; return; }
+    const v = rows[a.j].values()[a.i];
+    tip.textContent = rows[a.j].label + NL + 'sensor length ' + (opt.x0 + a.i * opt.dx).toFixed(2) + ' m' + NL + opt.valueName + ' ' + (Number.isFinite(v) ? v.toFixed(1) : 'none') + NL + 'click to draw this burst below';
+    tip.style.display = 'block'; tip.style.left = Math.min(a.cx + 14, W - 230) + 'px'; tip.style.top = (a.cy + 10) + 'px';
+  });
+  cv.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+  cv.addEventListener('click', ev => { const a = at(ev); if (a && opt.onPick) { opt.pick = a.j; draw(); opt.onPick(a.j); } });
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => draw()).observe(wrap);
+  paint(); draw();
+  return { repaint() { paint(); draw(); }, redraw: draw, setPick(j) { opt.pick = j; draw(); } };
+}
+
+// ------------------------------------------------------------------ page
+document.getElementById('h1').textContent = D.title;
+$('#warning').textContent = D.warning || '';
+$('#warning').hidden = !D.warning;
+$('#basis').textContent = (D.notes || []).join(' ') + ' Built ' + D.built + ', bins of ' + D.binMm + ' mm.';
+$('#howtoread').textContent = 'The vertical scale of every chart is set by the clean values, a raw spike beyond it runs'
+  + ' off the chart and stays readable on hover. Every chart zooms with a drag across it and resets with a double click.'
+  + ' Hover reads the values. Raw is drawn as a grey band from the smallest to the largest reading of each ' + D.binMm
+  + ' mm bin with its median as a thin line, ' + (D.cleanLabel || 'clean') + ' as a thick line. Bottom legs are shaded'
+  + ' blue and top legs sand, a white gap is a turn, a lead or a stretch with no leg.';
+$('#missing').innerHTML = (D.missing || []).map(m => '<li>' + esc(m) + '</li>').join('');
+
+// coverage
+(function () {
+  if (!D.coverage) { $('#coverage').hidden = true; return; }
+  const head = '<tr><th>cable</th><th>slab</th><th>other files</th><th>records here</th>' + D.windows.map(w => '<th>' + esc(w) + ' ' + esc(D.windowLabel || '') + '</th>').join('') + '<th>placed</th></tr>';
+  const body = D.coverage.map(c => '<tr><td><b>' + esc(c.cable) + '</b></td><td>' + esc(c.slab) + '</td><td>' + c.campaignFiles + '</td><td>' +
+    (c.noload ? '<a href="#cab-' + esc(c.cable) + '">' + c.noload + '</a>' : '0') + '</td>' +
+    c.cells.map(w => w.records ? '<td class="have">' + w.records + ' record' + (w.records > 1 ? 's' : '') + (w.bursts > w.records ? ', ' + w.bursts + ' bursts' : '') + '<br><span class="meta">' + w.dates.join(', ') + '</span></td>' : '<td class="none">none</td>').join('') +
+    '<td>' + (c.placed == null ? '' : c.placed ? 'yes' : 'no') + '</td></tr>').join('');
+  $('#covtable').innerHTML = head + body;
+  $('#sheetonly').textContent = (D.sheetOnly || []).map(s => s.cable + (s.route ? ' (' + s.route + ')' : '')).join(', ') + '.';
+})();
+
+// inventory
+(function () {
+  const rows = [];
+  D.cables.forEach(c => c.records.forEach(r => rows.push([c, r])));
+  $('#invtable').innerHTML = '<tr><th>cable</th><th>slab</th><th>first burst</th><th>age d</th><th>bursts</th><th>scans</th><th>tare group</th><th>tare name</th><th>test name</th><th>notes</th><th>source</th></tr>' +
+    rows.map(([c, r]) => '<tr><td><a href="#cab-' + esc(c.cable) + '">' + esc(c.cable) + '</a></td><td>' + esc(c.slab) + '</td><td>' + esc(r.bursts[0].t0) + '</td><td>' +
+      r.bursts[0].age.toFixed(2) + (r.bursts.length > 1 ? ' to ' + r.bursts[r.bursts.length - 1].age.toFixed(2) : '') + '</td><td>' + r.bursts.length + '</td><td>' +
+      r.bursts.reduce((a, b) => a + b.ns, 0) + '</td><td>' + esc(r.tareGroup) + '</td><td>' + esc(r.tare) + '</td><td>' + esc(r.test) + '</td><td>' + esc(r.notes) + '</td><td>' +
+      r.sources.map(s => esc(s.folder) + (s.status === 'guess' ? ' <span class="pill guess">guess</span>' : '')).join('<br>') + '</td></tr>').join('');
+})();
+
+// one card per cable
+const nav = $('#nav');
+[['#about', 'about'], ['#coverage', 'coverage'], ['#inventory', 'records']].forEach(([h, t]) => nav.appendChild(el('a', null, t)).setAttribute('href', h));
+D.cables.forEach(c => {
+  nav.appendChild(el('a', null, esc(c.cable))).setAttribute('href', '#cab-' + c.cable);
+  const sec = el('section'); sec.id = 'cab-' + c.cable; $('#cables').appendChild(sec);
+  const nb = c.records.reduce((a, r) => a + r.bursts.length, 0);
+  sec.appendChild(el('h2', null, esc(c.cable) + ', slab ' + esc(c.slab) + ', ' + c.records.length + ' record' + (c.records.length > 1 ? 's' : '') + ', ' + nb + ' burst' + (nb > 1 ? 's' : '')));
+  sec.appendChild(el('p', 'meta', esc(c.sensor + '. Route, ' + c.route + '. ' + (c.legs.length ? c.legs.length + ' straight legs.' : 'No straight leg, so no leg series and no shading.'))));
+  const spans = c.legs.map(l => ({ x0: l.s0, x1: l.s1, color: l.face === 'bottom' ? 'rgba(120,150,210,.16)' : 'rgba(210,160,90,.16)', label: l.a + ' to ' + l.b }));
+  const bursts = [];
+  c.records.forEach(r => r.bursts.forEach(b => bursts.push({ r, b })));
+  const xAxis = r => ({ x0: r.x0, dx: r.dx });
+  const xmax = Math.max(...c.records.map(r => r.x0 + r.n * r.dx));
+  const domain = [0, Math.ceil(xmax)];
+
+  // strain along the fiber
+  sec.appendChild(el('h3', null, 'Strain along the fiber, every burst'));
+  if (bursts.length <= 12) {
+    const series = [], bands = [], legend = el('div', 'legend');
+    bursts.forEach((e, i) => {
+      const col = seq(i, bursts.length), name = e.b.t0.slice(0, 16) + ', ' + e.b.age.toFixed(2) + ' d, ' + e.r.tareGroup;
+      bands.push({ x: xAxis(e.r), lo: lazy(e.b, 'rmin'), hi: lazy(e.b, 'rmax'), color: 'rgba(150,155,165,' + (bursts.length > 3 ? '0.10' : '0.20') + ')' });
+      series.push({ x: xAxis(e.r), y: lazy(e.b, 'rmed'), color: col, width: 0.6, name: name + ' raw' });
+      series.push({ x: xAxis(e.r), y: lazy(e.b, 'clean'), color: col, width: 2.2, name: name + ' clean', fit: true });
+      legend.appendChild(el('span', null, '<i style="background:' + col + '"></i>' + esc(name)));
+    });
+    lineChart(sec, { title: c.cable + ', raw band and median thin, clean thick', xLabel: 'sensor length, m', xName: 'sensor length', yLabel: 'strain since the tare, microstrain',
+                     xDomain: domain, series, bands, spans, height: 330 });
+    sec.appendChild(legend);
+  } else {
+    const box = el('div');
+    const ctl = el('div', 'row', '<label>map of <select><option value="clean">clean</option><option value="rmed">raw median</option></select></label>' +
+      '<label>color at <input type="range" min="25" max="800" step="25" value="400"> <b>400</b></label><span class="hint">click a row of the map to draw that burst below</span>');
+    sec.appendChild(ctl); sec.appendChild(box);
+    let which = 'clean', clamp = 400, pick = bursts.length - 1;
+    const profBox = el('div');
+    const hm = heatMap(box, { rows: bursts.map(e => ({ label: e.b.t0 + ', ' + e.b.age.toFixed(2) + ' d, ' + e.r.tareGroup, values: () => lazy(e.b, which) })),
+      n: bursts[0].r.n, x0: bursts[0].r.x0, dx: bursts[0].r.dx, clamp: () => clamp, valueName: 'strain', pick,
+      title: () => c.cable + ', ' + (which === 'clean' ? 'clean' : 'raw median') + ' strain since the tare, one row per burst, time runs down',
+      onPick: j => { pick = j; drawProfile(); } });
+    sec.appendChild(profBox);
+    function drawProfile() {
+      profBox.innerHTML = '';
+      const e = bursts[pick], first = bursts.find(k => k.r.tareGroup === e.r.tareGroup);
+      lineChart(profBox, { title: c.cable + ', burst ' + e.b.t0 + ', age ' + e.b.age.toFixed(2) + ' d, tare ' + e.r.tareGroup + ', dashed the first burst of the group',
+        xLabel: 'sensor length, m', xName: 'sensor length', yLabel: 'strain since the tare, microstrain', xDomain: domain, spans, height: 320,
+        bands: [{ x: xAxis(e.r), lo: lazy(e.b, 'rmin'), hi: lazy(e.b, 'rmax'), color: 'rgba(150,155,165,.22)' }],
+        series: [{ x: xAxis(first.r), y: lazy(first.b, 'clean'), color: '#9aa0a8', width: 1.4, dash: [6, 4], name: 'first burst clean' },
+                 { x: xAxis(e.r), y: lazy(e.b, 'rmed'), color: '#4a4d52', width: 0.6, name: 'raw median' },
+                 { x: xAxis(e.r), y: lazy(e.b, 'clean'), color: '#b3261e', width: 2.2, name: 'clean', fit: true }] });
+    }
+    ctl.querySelector('select').addEventListener('change', ev => { which = ev.target.value; hm.repaint(); });
+    ctl.querySelector('input').addEventListener('input', ev => { clamp = Number(ev.target.value); ctl.querySelector('b').textContent = String(clamp); hm.repaint(); });
+    drawProfile();
+  }
+
+  // leg medians against age
+  if (c.series.length) {
+    sec.appendChild(el('h3', null, 'Median clean strain of every leg against age'));
+    const legs = [...new Map(c.series.map(s => [s.leg, s])).values()].sort((a, b) => a.leg - b.leg);
+    const ser = [], pts = [], legend = el('div', 'legend');
+    const ages = c.series.map(s => s.age);
+    legs.forEach((l, i) => {
+      const col = seq(i, legs.length), rows = c.series.filter(s => s.leg === l.leg && s.v != null).sort((a, b) => a.age - b.age);
+      const name = l.face + ' ' + l.a + ' to ' + l.b;
+      [...new Set(rows.map(s => s.tare))].forEach(tg => {
+        const g = rows.filter(s => s.tare === tg);
+        ser.push({ x: g.map(s => s.age), y: Float32Array.from(g.map(s => s.v)), color: col, width: l.face === 'bottom' ? 1.8 : 1.4, dash: l.face === 'bottom' ? [] : [5, 3], gap: 0.5, name: name + ' ' + tg });
+        g.forEach(s => pts.push({ x: s.age, y: s.v, color: col, r: 3 }));
+      });
+      legend.appendChild(el('span', null, '<i style="background:' + col + '"></i>' + esc(name)));
+    });
+    const lo = Math.min(...ages), hi = Math.max(...ages), pad = Math.max(0.5, (hi - lo) * 0.05);
+    lineChart(sec, { title: c.cable + ', one line per leg inside one tare group, a line breaks over a gap of half a day, dots every burst',
+                     xLabel: D.ageLabel || 'age, days', xName: 'age', yLabel: 'median clean strain, microstrain', xDomain: [lo - pad, hi + pad], series: ser, points: pts, height: 300 });
+    sec.appendChild(legend);
+  }
+
+  // change inside a tare group
+  const groups = {};
+  bursts.forEach(e => (groups[e.r.tareGroup] = groups[e.r.tareGroup] || []).push(e));
+  Object.entries(groups).forEach(([tg, g]) => {
+    if (g.length < 2) return;
+    const ref = g[0];
+    const diff = (e, key) => { const a = lazy(e.b, key), b = lazy(ref.b, key), out = new Float32Array(a.length); for (let i = 0; i < a.length; i++) out[i] = a[i] - b[i]; return out; };
+    sec.appendChild(el('h3', null, 'Change since the first burst of tare ' + tg + ', ' + ref.b.t0 + ', temperature not removed'));
+    if (g.length <= 12) {
+      const series = [], legend = el('div', 'legend');
+      g.slice(1).forEach((e, i) => {
+        const col = seq(i, g.length - 1), name = e.b.t0.slice(0, 16) + ', ' + e.b.age.toFixed(2) + ' d';
+        series.push({ x: xAxis(e.r), y: diff(e, 'rmed'), color: col, width: 0.6, name: name + ' raw change' });
+        series.push({ x: xAxis(e.r), y: diff(e, 'clean'), color: col, width: 2.2, name: name + ' clean change', fit: true });
+        legend.appendChild(el('span', null, '<i style="background:' + col + '"></i>' + esc(name + ' minus ' + ref.b.t0.slice(0, 16))));
+      });
+      lineChart(sec, { title: c.cable + ', change inside tare ' + tg + ', raw median thin, clean thick', xLabel: 'sensor length, m', xName: 'sensor length',
+                       yLabel: 'change, microstrain', xDomain: domain, series, spans, height: 320 });
+      sec.appendChild(legend);
+    } else {
+      const box = el('div');
+      const ctl = el('div', 'row', '<label>color at <input type="range" min="25" max="500" step="25" value="150"> <b>150</b></label><span class="hint">clean change, one row per burst</span>');
+      sec.appendChild(ctl); sec.appendChild(box);
+      let clamp = 150;
+      const cache = new Map();
+      const hm = heatMap(box, { rows: g.map((e, j) => ({ label: e.b.t0 + ', ' + e.b.age.toFixed(2) + ' d', values: () => { if (!cache.has(j)) cache.set(j, diff(e, 'clean')); return cache.get(j); } })),
+        n: g[0].r.n, x0: g[0].r.x0, dx: g[0].r.dx, clamp: () => clamp, valueName: 'change', pick: null,
+        title: () => c.cable + ', clean change since ' + ref.b.t0 + ', tare ' + tg + ', temperature not removed' });
+      ctl.querySelector('input').addEventListener('input', ev => { clamp = Number(ev.target.value); ctl.querySelector('b').textContent = String(clamp); hm.repaint(); });
+    }
+  });
+});
+window.__atlas = { cables: D.cables.length, sections: document.querySelectorAll('#cables section').length, charts: () => document.querySelectorAll('.chart canvas').length };
+</script>
+</body>
+</html>
