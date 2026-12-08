@@ -1,0 +1,12 @@
+axis,name,pos_m,kind
+x,1,0.500,column
+x,2,1.500,column
+x,3,2.500,column
+x,4,3.500,column
+x,5,4.500,column
+x,6,5.500,column
+y,A,0.500,row
+y,B,1.250,row
+y,C,2.000,row
+y,D,2.750,row
+y,E,3.500,row

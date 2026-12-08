@@ -9,6 +9,15 @@ every fiber walking through the slab with its strain.
   the 3D viewer.
 - **Agent `dfos-cleaning-analyst`.** Runs the skill from start to end and returns the numbers with their basis and the
   open decisions.
+- **Skill `wisc-setup` and five session commands.** `/prime` loads the project state at the start of a session,
+  `/handoff` writes where the session stopped, `/plan-feature` and `/execute` plan and build one unit, `/commit` logs a
+  decision in `docs/decisions.md`. Context is kept in layers, `CLAUDE.md` always, `.claude/rules/` by folder,
+  `.claude/docs/` on demand, so every session starts from the files and not from memory.
+- **Starter slab project.** `skills/dfos-digital-twin/templates/slab_project/` holds a `CLAUDE.md`, `docs/`
+  (handoff, decisions, todo), a rule that loads in `01_Field_Data/`, and the input tables. Copy it as the folder of a
+  new slab project, fill the `CLAUDE.md`, then run `/prime`.
+
+Everything the tools need is in this repository. Nothing depends on a personal `~/.claude` folder.
 
 ## Install
 
